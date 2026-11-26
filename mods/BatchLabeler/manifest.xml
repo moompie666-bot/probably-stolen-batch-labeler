@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>karlweng_batch_labeler</ID>
+  <Name>批量标签机 / Batch Labeler</Name>
+  <Author>karlweng</Author>
+  <ModVersion>1.0.0</ModVersion>
+  <Description>在标签机面板中批量修改同一格区内的同款物品。 / Apply labels to identical owned items in the same inventory grid.</Description>
+  <GameVersions />
+  <Prerequisites />
+  <Assemblies><Assembly>BatchLabeler.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>
