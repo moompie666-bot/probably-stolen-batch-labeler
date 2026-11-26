@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>paged_warehouse</ID>
+  <Name>翻页主仓库扩容 / Paged Warehouse Expansion</Name>
+  <Author>moompie666-bot</Author>
+  <ModVersion>1.0.0</ModVersion>
+  <Description>开局即拥有 5 页 28×10（共 1400 格）的主仓库空间，支持翻页切换、快捷键与自动存档读写，兼容旧版扩容存档物品迁移。 / Start with 5 pages of 28x10 main warehouse storage (1400 slots total) with page bar UI, hotkeys, and full save/load support.</Description>
+  <GameVersions />
+  <Prerequisites />
+  <Assemblies><Assembly>PagedWarehouse.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>instant_appraisal</ID>
+  <Name>一键鉴定真实品质 / Instant Appraisal</Name>
+  <Author>moompie666-bot</Author>
+  <ModVersion>1.0.0</ModVersion>
+  <Description>无需逐个使用鉴定工具，一键揭示物品真实品质、隐藏属性与鉴宝估值，并在悬停提示中直接显示真实成色。 / One-click reveal true item quality, hidden traits, and appraisal values, with live true-quality tooltips.</Description>
+  <GameVersions />
+  <Prerequisites />
+  <Assemblies><Assembly>InstantAppraisal.dll</Assembly></Assemblies>
+  <Capabilities />
+</Manifest>
