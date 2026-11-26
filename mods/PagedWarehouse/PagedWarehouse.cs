@@ -3,14 +3,15 @@ using System.Collections.Generic;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace Moompie.PagedWarehouse
 {
     public sealed class PagedWarehouseMod : IMod
     {
-        internal const int PageCount = 5;
-        internal const int GridWidth = 28;
+        internal const int PageCount = 6;
+        internal const int GridWidth = 24;
         internal const int GridHeight = 10;
         private const string ModDataPagePrefix = "paged_warehouse_page_";
         private const string ModDataActivePageKey = "paged_warehouse_active_page";
@@ -24,6 +25,11 @@ namespace Moompie.PagedWarehouse
         private static Image[] pageButtonImages;
         private static TextMeshProUGUI[] pageButtonTexts;
         private static TextMeshProUGUI statusText;
+
+        private static Sprite frameSprite;
+        private static Sprite btnDefaultSprite;
+        private static Sprite btnActiveSprite;
+        private static Sprite btnEmptySprite;
 
         private static int savedPageBeforeSave;
         private static bool isDecodingMainInv;
@@ -56,11 +62,6 @@ namespace Moompie.PagedWarehouse
             return !string.IsNullOrEmpty(code) && code.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
         }
 
-        internal static string T(string zh, string en)
-        {
-            return IsChinese() ? zh : en;
-        }
-
         internal static void ResetPages()
         {
             Pages = null;
@@ -83,6 +84,7 @@ namespace Moompie.PagedWarehouse
             {
                 EnsurePageDimensions();
                 EnsureBarUI(entry);
+                PositionBar(entry);
                 RefreshBarUI();
                 return;
             }
@@ -111,6 +113,7 @@ namespace Moompie.PagedWarehouse
             entry.invWindow.Validate();
             entry.Validate(true);
             EnsureBarUI(entry);
+            PositionBar(entry);
             RefreshBarUI();
         }
 
@@ -154,6 +157,7 @@ namespace Moompie.PagedWarehouse
             var window = EmporiumEntry.Instance.invWindow;
             if (CurrentPage == targetIndex && window.childElement == target && EmporiumEntry.Instance.invElement == target)
             {
+                PositionBar(EmporiumEntry.Instance);
                 RefreshBarUI();
                 return;
             }
@@ -176,12 +180,25 @@ namespace Moompie.PagedWarehouse
             EmporiumEntry.Instance.Validate(true);
             CurrentPage = targetIndex;
 
+            PositionBar(EmporiumEntry.Instance);
             RefreshBarUI();
             if (OverlayHandler.current != null)
                 OverlayHandler.current.UpdateInventoryStateUI();
 
             if (playSound && EmporiumAudioPlayer.Instance != null && EmporiumAudioPlayer.Instance.audioButton1 != null)
                 EmporiumAudioPlayer.Instance.audioButton1.Play();
+        }
+
+        private static void EnsureSpritesLoaded()
+        {
+            if (frameSprite == null)
+                frameSprite = MachineryStyle.BevelFrame;
+            if (btnDefaultSprite == null)
+                btnDefaultSprite = RenderHandler.TryLoadFromAtlas("Window/elements_inner", "button_up");
+            if (btnActiveSprite == null)
+                btnActiveSprite = RenderHandler.TryLoadFromAtlas("Window/elements_inner", "button_up_green");
+            if (btnEmptySprite == null)
+                btnEmptySprite = RenderHandler.TryLoadFromAtlas("Window/elements_inner", "button_disabled");
         }
 
         internal static void EnsureBarUI(EmporiumEntry entry)
@@ -191,33 +208,60 @@ namespace Moompie.PagedWarehouse
 
             var host = entry.invWindow.handler.gameObject;
             if (barRoot != null && barRoot.transform.parent == host.transform)
+            {
+                PositionBar(entry);
                 return;
+            }
 
             if (barRoot != null)
                 UnityEngine.Object.Destroy(barRoot);
+
+            EnsureSpritesLoaded();
+
+            const float pad = 4f;
+            const float gap = 2f;
+            const float arrowW = 16f;
+            const float pageW = 18f;
+            const float btnH = 15f;
+            const float statusW = 48f;
+            float totalW = pad + arrowW + gap + PageCount * (pageW + gap) + arrowW + gap + statusW + pad;
+            float totalH = 21f;
 
             barRoot = new GameObject("Moompie.PagedWarehouse.Bar", typeof(RectTransform));
             barRoot.transform.SetParent(host.transform, false);
 
             var rect = (RectTransform)barRoot.transform;
-            rect.anchorMin = new Vector2(0.5f, 1f);
-            rect.anchorMax = new Vector2(0.5f, 1f);
+            // PixelWindow.handler has top-left anchor/pivot (0, 1) and does NOT track invWindow.widthPixels via sizeDelta.
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0.5f, 0f);
-            rect.anchoredPosition = new Vector2(0f, 3f);
-            rect.sizeDelta = new Vector2(214f, 18f);
+            rect.sizeDelta = new Vector2(totalW, totalH);
+            PositionBar(entry);
 
             var layout = barRoot.AddComponent<LayoutElement>();
             layout.ignoreLayout = true;
 
             var bg = barRoot.AddComponent<Image>();
-            bg.color = new Color32(18, 22, 28, 230);
+            if (frameSprite != null)
+            {
+                bg.sprite = frameSprite;
+                bg.type = Image.Type.Sliced;
+                bg.pixelsPerUnitMultiplier = 1f;
+                bg.color = Color.white;
+            }
+            else
+            {
+                bg.color = MachineryStyle.PANEL;
+            }
 
             barRoot.AddComponent<WarehousePageDriver>();
 
-            CreateBarButton(barRoot.transform, "PrevBtn", new Vector2(2f, 0f), new Vector2(20f, 16f), "<", delegate
+            float cursorX = pad;
+            CreatePixelPageButton(barRoot.transform, "PrevBtn", new Vector2(cursorX, 0f), new Vector2(arrowW, btnH), "<", delegate
             {
                 SwitchPage(CurrentPage - 1, true);
             });
+            cursorX += arrowW + gap;
 
             pageButtons = new Button[PageCount];
             pageButtonImages = new Image[PageCount];
@@ -226,23 +270,25 @@ namespace Moompie.PagedWarehouse
             for (int i = 0; i < PageCount; i++)
             {
                 int pageIndex = i;
-                var btnGo = CreateBarButton(
+                var btnGo = CreatePixelPageButton(
                     barRoot.transform,
                     "PageBtn" + (i + 1),
-                    new Vector2(24f + i * 24f, 0f),
-                    new Vector2(22f, 16f),
+                    new Vector2(cursorX, 0f),
+                    new Vector2(pageW, btnH),
                     (i + 1).ToString(),
                     delegate { SwitchPage(pageIndex, true); });
 
                 pageButtons[i] = btnGo.GetComponent<Button>();
                 pageButtonImages[i] = btnGo.GetComponent<Image>();
                 pageButtonTexts[i] = btnGo.GetComponentInChildren<TextMeshProUGUI>();
+                cursorX += pageW + gap;
             }
 
-            CreateBarButton(barRoot.transform, "NextBtn", new Vector2(24f + PageCount * 24f, 0f), new Vector2(20f, 16f), ">", delegate
+            CreatePixelPageButton(barRoot.transform, "NextBtn", new Vector2(cursorX, 0f), new Vector2(arrowW, btnH), ">", delegate
             {
                 SwitchPage(CurrentPage + 1, true);
             });
+            cursorX += arrowW + gap;
 
             var statusGo = new GameObject("StatusLabel", typeof(RectTransform));
             statusGo.transform.SetParent(barRoot.transform, false);
@@ -250,18 +296,29 @@ namespace Moompie.PagedWarehouse
             statusRect.anchorMin = new Vector2(0f, 0.5f);
             statusRect.anchorMax = new Vector2(0f, 0.5f);
             statusRect.pivot = new Vector2(0f, 0.5f);
-            statusRect.anchoredPosition = new Vector2(166f, 0f);
-            statusRect.sizeDelta = new Vector2(46f, 16f);
+            statusRect.anchoredPosition = new Vector2(cursorX, 0f);
+            statusRect.sizeDelta = new Vector2(statusW, btnH);
 
             statusText = statusGo.AddComponent<TextMeshProUGUI>();
             ApplyGameFont(statusText);
-            statusText.fontSize = 10f;
-            statusText.color = new Color32(210, 220, 228, 255);
+            statusText.fontSize = 9f;
+            statusText.color = MachineryStyle.BODY_TEXT;
             statusText.alignment = TextAlignmentOptions.Center;
+            statusText.enableWordWrapping = false;
             statusText.raycastTarget = false;
         }
 
-        private static GameObject CreateBarButton(Transform parent, string name, Vector2 pos, Vector2 size, string label, Action onClick)
+        internal static void PositionBar(EmporiumEntry entry)
+        {
+            if (barRoot == null || entry == null || entry.invWindow == null)
+                return;
+
+            var rect = (RectTransform)barRoot.transform;
+            float w = entry.invWindow.widthPixels > 0 ? (float)entry.invWindow.widthPixels : 388f;
+            rect.anchoredPosition = new Vector2(Mathf.Round(w * 0.5f), 2f);
+        }
+
+        private static GameObject CreatePixelPageButton(Transform parent, string name, Vector2 pos, Vector2 size, string label, Action onClick)
         {
             var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
@@ -273,13 +330,27 @@ namespace Moompie.PagedWarehouse
             rect.sizeDelta = size;
 
             var img = go.AddComponent<Image>();
-            img.color = new Color32(42, 48, 58, 255);
+            if (btnDefaultSprite != null)
+            {
+                img.sprite = btnDefaultSprite;
+                img.type = Image.Type.Sliced;
+                img.pixelsPerUnitMultiplier = 1f;
+                img.color = Color.white;
+            }
+            else
+            {
+                img.color = MachineryStyle.PANEL;
+            }
 
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.ColorTint;
             var colors = btn.colors;
-            colors.highlightedColor = new Color(1.2f, 1.2f, 1.2f, 1f);
-            colors.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.12f, 1.12f, 1.06f, 1f);
+            colors.pressedColor = new Color(0.82f, 0.82f, 0.82f, 1f);
+            colors.selectedColor = Color.white;
+            colors.fadeDuration = 0.04f;
             btn.colors = colors;
             btn.onClick.AddListener(delegate { onClick(); });
 
@@ -289,19 +360,33 @@ namespace Moompie.PagedWarehouse
             ApplyGameFont(tmp);
             tmp.rectTransform.anchorMin = Vector2.zero;
             tmp.rectTransform.anchorMax = Vector2.one;
-            tmp.rectTransform.offsetMin = Vector2.zero;
-            tmp.rectTransform.offsetMax = Vector2.zero;
-            tmp.fontSize = 10f;
-            tmp.color = Color.white;
+            tmp.rectTransform.offsetMin = new Vector2(1f, 0f);
+            tmp.rectTransform.offsetMax = new Vector2(-1f, 0f);
+            tmp.fontSize = 9f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = MachineryStyle.BODY_TEXT;
             tmp.alignment = TextAlignmentOptions.Center;
+            tmp.enableWordWrapping = false;
             tmp.raycastTarget = false;
             ScriptFontSwap.Apply(tmp, label);
+
+            var hoverTint = go.AddComponent<PixelButtonHoverTint>();
+            hoverTint.label = tmp;
+            hoverTint.normalColor = MachineryStyle.BODY_TEXT;
+            hoverTint.hoverColor = MachineryStyle.TAB_TEXT_HOVER;
 
             return go;
         }
 
         private static void ApplyGameFont(TextMeshProUGUI tmp)
         {
+            var uiFont = CustomUIMachineryStyle.Font();
+            if (uiFont != null)
+            {
+                tmp.font = uiFont;
+                return;
+            }
+
             var confirmUi = GenericConfirmationUIManager.Instance;
             if (confirmUi != null && confirmUi.confirmButtonTMP != null)
             {
@@ -315,6 +400,8 @@ namespace Moompie.PagedWarehouse
             if (barRoot == null || Pages == null || pageButtonImages == null)
                 return;
 
+            EnsureSpritesLoaded();
+
             for (int i = 0; i < PageCount; i++)
             {
                 bool active = (i == CurrentPage);
@@ -322,21 +409,42 @@ namespace Moompie.PagedWarehouse
 
                 if (pageButtonImages[i] != null)
                 {
-                    if (active)
-                        pageButtonImages[i].color = new Color32(52, 118, 108, 255);
-                    else if (hasItems)
-                        pageButtonImages[i].color = new Color32(55, 68, 84, 255);
+                    Sprite targetSprite = active ? btnActiveSprite : (hasItems ? btnDefaultSprite : btnEmptySprite);
+                    if (targetSprite != null)
+                    {
+                        pageButtonImages[i].sprite = targetSprite;
+                        pageButtonImages[i].type = Image.Type.Sliced;
+                        pageButtonImages[i].pixelsPerUnitMultiplier = 1f;
+                        pageButtonImages[i].color = Color.white;
+                    }
                     else
-                        pageButtonImages[i].color = new Color32(36, 40, 48, 255);
+                    {
+                        pageButtonImages[i].color = active
+                            ? (Color)new Color32(52, 118, 108, 255)
+                            : (hasItems ? (Color)new Color32(55, 68, 84, 255) : (Color)new Color32(36, 40, 48, 255));
+                    }
                 }
 
                 if (pageButtonTexts[i] != null)
                 {
                     string txt = hasItems && !active ? (i + 1) + "*" : (i + 1).ToString();
                     ScriptFontSwap.Apply(pageButtonTexts[i], txt);
-                    pageButtonTexts[i].color = active
-                        ? Color.white
-                        : (hasItems ? (Color)new Color32(235, 225, 175, 255) : (Color)new Color32(180, 185, 195, 255));
+                    Color baseColor = active
+                        ? MachineryStyle.TAB_TEXT_ACTIVE
+                        : (hasItems ? MachineryStyle.TAB_TEXT_HOVER : MachineryStyle.BUTTON_TEXT_DISABLED);
+
+                    var hoverTint = pageButtons[i] != null ? pageButtons[i].GetComponent<PixelButtonHoverTint>() : null;
+                    if (hoverTint != null)
+                    {
+                        hoverTint.normalColor = baseColor;
+                        hoverTint.hoverColor = MachineryStyle.TAB_TEXT_HOVER;
+                        if (!hoverTint.isHovered)
+                            pageButtonTexts[i].color = baseColor;
+                    }
+                    else
+                    {
+                        pageButtonTexts[i].color = baseColor;
+                    }
                 }
             }
 
@@ -413,8 +521,8 @@ namespace Moompie.PagedWarehouse
             if (!Enabled || Pages == null || Pages[0] == null)
                 return;
             isDecodingMainInv = true;
-            // Temporarily allow taller height so items from old vertical-expansion mods (e.g. 15 rows) don't get destroyed on load.
-            EnsureGridSize(Pages[0], GridWidth, 24);
+            // Temporarily allow larger bounds so items from previous 28-wide or 15-row builds decode cleanly before migrating.
+            EnsureGridSize(Pages[0], Math.Max(GridWidth, 28), 24);
         }
 
         internal static void OnAfterDecodeMainInv(PlayerStore store)
@@ -442,7 +550,7 @@ namespace Moompie.PagedWarehouse
                 }
             }
 
-            // Clamp page 0 back to GridHeight, then migrate any out-of-bounds items onto extra pages.
+            // Clamp page 0 back to vanilla 24x10 dimensions, then migrate any out-of-bounds items onto extra pages.
             EnsureGridSize(Pages[0], GridWidth, GridHeight);
 
             var overflowItems = new List<GameItem>();
@@ -475,9 +583,43 @@ namespace Moompie.PagedWarehouse
             }
 
             Pages[0].Validate();
-            if (EmporiumEntry.Instance != null && EmporiumEntry.Instance.invWindow != null)
-                EmporiumEntry.Instance.invWindow.Validate();
+            if (EmporiumEntry.Instance != null)
+            {
+                if (EmporiumEntry.Instance.invWindow != null)
+                    EmporiumEntry.Instance.invWindow.Validate();
+                EmporiumEntry.Instance.Validate(true);
+                PositionBar(EmporiumEntry.Instance);
+            }
             RefreshBarUI();
+        }
+    }
+
+    internal sealed class PixelButtonHoverTint : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        internal TextMeshProUGUI label;
+        internal Color normalColor;
+        internal Color hoverColor;
+        internal bool isHovered;
+
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            isHovered = true;
+            if (label != null)
+                label.color = hoverColor;
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            isHovered = false;
+            if (label != null)
+                label.color = normalColor;
+        }
+
+        private void OnDisable()
+        {
+            isHovered = false;
+            if (label != null)
+                label.color = normalColor;
         }
     }
 
@@ -538,6 +680,7 @@ namespace Moompie.PagedWarehouse
             if (!PagedWarehouseMod.Enabled)
                 return;
             PagedWarehouseMod.EnsurePageDimensions();
+            PagedWarehouseMod.PositionBar(__instance);
         }
     }
 
@@ -549,6 +692,7 @@ namespace Moompie.PagedWarehouse
             if (!PagedWarehouseMod.Enabled)
                 return;
             PagedWarehouseMod.EnsureBarUI(__instance);
+            PagedWarehouseMod.PositionBar(__instance);
             PagedWarehouseMod.RefreshBarUI();
         }
     }

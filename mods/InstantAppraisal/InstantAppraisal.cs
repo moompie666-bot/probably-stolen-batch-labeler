@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace Moompie.InstantAppraisal
@@ -13,9 +14,15 @@ namespace Moompie.InstantAppraisal
         internal static bool TooltipRevealActive = true;
 
         private static GameObject hudRoot;
+        private static Image hudToggleImage;
         private static TextMeshProUGUI hudToggleLabel;
         private static GameObject negoButtonRoot;
         private static GameObject inspectButtonRoot;
+
+        private static Sprite frameSprite;
+        private static Sprite btnGreenSprite;
+        private static Sprite btnBlueSprite;
+        private static Sprite btnDisabledSprite;
 
         public void Init(ModManifest manifest) { }
 
@@ -32,6 +39,7 @@ namespace Moompie.InstantAppraisal
             Enabled = false;
             DestroySafe(hudRoot);
             hudRoot = null;
+            hudToggleImage = null;
             hudToggleLabel = null;
             DestroySafe(negoButtonRoot);
             negoButtonRoot = null;
@@ -56,6 +64,34 @@ namespace Moompie.InstantAppraisal
             return IsChinese() ? zh : en;
         }
 
+        private static void EnsurePixelSprites()
+        {
+            if (frameSprite == null)
+                frameSprite = MachineryStyle.BevelFrame;
+            if (btnGreenSprite == null)
+                btnGreenSprite = RenderHandler.TryLoadFromAtlas("Window/elements_inner", "button_up_green");
+            if (btnBlueSprite == null)
+                btnBlueSprite = RenderHandler.TryLoadFromAtlas("Window/elements_inner", "button_up_blue");
+            if (btnDisabledSprite == null)
+                btnDisabledSprite = RenderHandler.TryLoadFromAtlas("Window/elements_inner", "button_disabled");
+        }
+
+        private static void ApplyFont(TextMeshProUGUI tmp)
+        {
+            var uiFont = CustomUIMachineryStyle.Font();
+            if (uiFont != null)
+            {
+                tmp.font = uiFont;
+                return;
+            }
+            var confirmUi = GenericConfirmationUIManager.Instance;
+            if (confirmUi != null && confirmUi.confirmButtonTMP != null)
+            {
+                tmp.font = confirmUi.confirmButtonTMP.font;
+                tmp.fontSharedMaterial = confirmUi.confirmButtonTMP.fontSharedMaterial;
+            }
+        }
+
         internal static void TryEnsureAllButtons()
         {
             if (!Enabled)
@@ -77,10 +113,7 @@ namespace Moompie.InstantAppraisal
 
         internal static void EnsureHudOverlay()
         {
-            if (!Enabled)
-                return;
-
-            if (hudRoot != null)
+            if (!Enabled || hudRoot != null)
                 return;
 
             Transform parent = null;
@@ -92,6 +125,8 @@ namespace Moompie.InstantAppraisal
             if (parent == null)
                 return;
 
+            EnsurePixelSprites();
+
             hudRoot = new GameObject("Moompie.InstantAppraisal.HUD", typeof(RectTransform));
             hudRoot.transform.SetParent(parent, false);
             var rootRect = (RectTransform)hudRoot.transform;
@@ -99,43 +134,44 @@ namespace Moompie.InstantAppraisal
             rootRect.anchorMax = new Vector2(1f, 1f);
             rootRect.pivot = new Vector2(1f, 1f);
             rootRect.anchoredPosition = new Vector2(-10f, -38f);
-            rootRect.sizeDelta = new Vector2(142f, 20f);
+            rootRect.sizeDelta = new Vector2(150f, 22f);
 
-            var driver = hudRoot.AddComponent<AppraisalHotkeyDriver>();
-            if (driver == null)
-                return;
+            var bg = hudRoot.AddComponent<Image>();
+            if (frameSprite != null)
+            {
+                bg.sprite = frameSprite;
+                bg.type = Image.Type.Sliced;
+                bg.pixelsPerUnitMultiplier = 1f;
+                bg.color = Color.white;
+            }
+            else
+            {
+                bg.color = MachineryStyle.PANEL;
+            }
 
-            var revealBtn = CreateMiniButton(
+            hudRoot.AddComponent<AppraisalHotkeyDriver>();
+
+            CreatePixelHudButton(
                 hudRoot.transform,
                 "RevealAllBtn",
-                new Vector2(0f, 0f),
-                new Vector2(68f, 20f),
-                new Color32(34, 78, 72, 235),
+                new Vector2(4f, 0f),
+                new Vector2(70f, 16f),
+                btnGreenSprite,
                 T("一键鉴定", "Appraise"),
-                10f,
+                9f,
                 delegate { RevealAllItems(true); });
 
-            var revealRect = (RectTransform)revealBtn.transform;
-            revealRect.anchorMin = new Vector2(0f, 0.5f);
-            revealRect.anchorMax = new Vector2(0f, 0.5f);
-            revealRect.pivot = new Vector2(0f, 0.5f);
-            revealRect.anchoredPosition = Vector2.zero;
-
-            var toggleBtn = CreateMiniButton(
+            var toggleBtn = CreatePixelHudButton(
                 hudRoot.transform,
                 "ToggleTooltipBtn",
-                new Vector2(72f, 0f),
-                new Vector2(70f, 20f),
-                new Color32(42, 54, 74, 235),
+                new Vector2(76f, 0f),
+                new Vector2(70f, 16f),
+                TooltipRevealActive ? btnBlueSprite : btnDisabledSprite,
                 GetToggleCaption(),
-                10f,
+                9f,
                 ToggleTooltipReveal);
 
-            var toggleRect = (RectTransform)toggleBtn.transform;
-            toggleRect.anchorMin = new Vector2(0f, 0.5f);
-            toggleRect.anchorMax = new Vector2(0f, 0.5f);
-            toggleRect.pivot = new Vector2(0f, 0.5f);
-            toggleRect.anchoredPosition = new Vector2(72f, 0f);
+            hudToggleImage = toggleBtn.GetComponent<Image>();
             hudToggleLabel = toggleBtn.GetComponentInChildren<TextMeshProUGUI>();
         }
 
@@ -148,23 +184,17 @@ namespace Moompie.InstantAppraisal
                 return;
 
             DestroySafe(negoButtonRoot);
-            negoButtonRoot = CreateMiniButton(
+            negoButtonRoot = CreateNativePanelButton(
                 uiObject.transform,
                 "Moompie.InstantAppraisal.NegoBtn",
-                new Vector2(14f, 12f),
-                new Vector2(138f, 26f),
-                new Color32(34, 78, 72, 255),
+                true,
+                new Vector2(0f, 0f),
+                new Vector2(0f, 0f),
+                new Vector2(16f, 14f),
+                new Vector2(150f, 28f),
                 T("一键鉴定真实品质", "Reveal True Quality"),
-                12f,
+                13f,
                 delegate { RevealAllItems(true); });
-
-            var rect = (RectTransform)negoButtonRoot.transform;
-            rect.anchorMin = new Vector2(0f, 0f);
-            rect.anchorMax = new Vector2(0f, 0f);
-            rect.pivot = new Vector2(0f, 0f);
-            rect.anchoredPosition = new Vector2(16f, 14f);
-            var le = negoButtonRoot.AddComponent<LayoutElement>();
-            le.ignoreLayout = true;
         }
 
         internal static void EnsureInspectButton(GameObject panel)
@@ -179,23 +209,18 @@ namespace Moompie.InstantAppraisal
             }
 
             DestroySafe(inspectButtonRoot);
-            inspectButtonRoot = CreateMiniButton(
+            inspectButtonRoot = CreateNativePanelButton(
                 panel.transform,
                 "Moompie.InstantAppraisal.InspectBtn",
-                new Vector2(-16f, -16f),
-                new Vector2(160f, 28f),
-                new Color32(34, 78, 72, 255),
+                false,
+                new Vector2(1f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(-18f, -14f),
+                new Vector2(160f, 30f),
                 T("一键鉴定 / 填估值", "Instant Appraise"),
                 13f,
                 delegate { RevealAllItems(true); });
 
-            var rect = (RectTransform)inspectButtonRoot.transform;
-            rect.anchorMin = new Vector2(1f, 1f);
-            rect.anchorMax = new Vector2(1f, 1f);
-            rect.pivot = new Vector2(1f, 1f);
-            rect.anchoredPosition = new Vector2(-18f, -14f);
-            var le = inspectButtonRoot.AddComponent<LayoutElement>();
-            le.ignoreLayout = true;
             UpdateInspectButtonLabel();
         }
 
@@ -230,8 +255,9 @@ namespace Moompie.InstantAppraisal
                 return;
 
             TooltipRevealActive = !TooltipRevealActive;
-            if (hudToggleLabel != null)
-                ScriptFontSwap.Apply(hudToggleLabel, GetToggleCaption());
+            RefreshHudToggleVisuals();
+            if (EmporiumAudioPlayer.Instance != null && EmporiumAudioPlayer.Instance.audioButton1 != null)
+                EmporiumAudioPlayer.Instance.audioButton1.Play();
 
             if (StoreUIManager.Instance != null)
             {
@@ -242,12 +268,44 @@ namespace Moompie.InstantAppraisal
             }
         }
 
-        private static GameObject CreateMiniButton(
+        private static void RefreshHudToggleVisuals()
+        {
+            EnsurePixelSprites();
+            if (hudToggleImage != null)
+            {
+                Sprite target = TooltipRevealActive ? btnBlueSprite : btnDisabledSprite;
+                if (target != null)
+                {
+                    hudToggleImage.sprite = target;
+                    hudToggleImage.type = Image.Type.Sliced;
+                    hudToggleImage.pixelsPerUnitMultiplier = 1f;
+                    hudToggleImage.color = Color.white;
+                }
+            }
+            if (hudToggleLabel != null)
+            {
+                ScriptFontSwap.Apply(hudToggleLabel, GetToggleCaption());
+                Color c = TooltipRevealActive ? MachineryStyle.TAB_TEXT_ACTIVE : MachineryStyle.BUTTON_TEXT_DISABLED;
+                var hover = hudToggleImage != null ? hudToggleImage.GetComponent<HudHoverTint>() : null;
+                if (hover != null)
+                {
+                    hover.normalColor = c;
+                    if (!hover.isHovered)
+                        hudToggleLabel.color = c;
+                }
+                else
+                {
+                    hudToggleLabel.color = c;
+                }
+            }
+        }
+
+        private static GameObject CreatePixelHudButton(
             Transform parent,
             string name,
             Vector2 anchoredPos,
             Vector2 size,
-            Color32 bgColor,
+            Sprite pixelSprite,
             string label,
             float fontSize,
             Action onClick)
@@ -255,38 +313,153 @@ namespace Moompie.InstantAppraisal
             var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var rect = (RectTransform)go.transform;
+            rect.anchorMin = new Vector2(0f, 0.5f);
+            rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
             rect.anchoredPosition = anchoredPos;
             rect.sizeDelta = size;
 
             var bg = go.AddComponent<Image>();
-            bg.color = bgColor;
+            if (pixelSprite != null)
+            {
+                bg.sprite = pixelSprite;
+                bg.type = Image.Type.Sliced;
+                bg.pixelsPerUnitMultiplier = 1f;
+                bg.color = Color.white;
+            }
+            else
+            {
+                bg.color = MachineryStyle.PANEL;
+            }
 
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = bg;
+            btn.transition = Selectable.Transition.ColorTint;
             var colors = btn.colors;
-            colors.highlightedColor = new Color(1.22f, 1.22f, 1.22f, 1f);
-            colors.pressedColor = new Color(0.76f, 0.76f, 0.76f, 1f);
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.12f, 1.12f, 1.06f, 1f);
+            colors.pressedColor = new Color(0.82f, 0.82f, 0.82f, 1f);
+            colors.selectedColor = Color.white;
+            colors.fadeDuration = 0.04f;
             btn.colors = colors;
             btn.onClick.AddListener(delegate { onClick(); });
 
             var textGo = new GameObject("Caption", typeof(RectTransform));
             textGo.transform.SetParent(go.transform, false);
             var tmp = textGo.AddComponent<TextMeshProUGUI>();
-            var confirmUi = GenericConfirmationUIManager.Instance;
-            if (confirmUi != null && confirmUi.confirmButtonTMP != null)
-            {
-                tmp.font = confirmUi.confirmButtonTMP.font;
-                tmp.fontSharedMaterial = confirmUi.confirmButtonTMP.fontSharedMaterial;
-            }
+            ApplyFont(tmp);
             tmp.rectTransform.anchorMin = Vector2.zero;
             tmp.rectTransform.anchorMax = Vector2.one;
             tmp.rectTransform.offsetMin = new Vector2(2f, 0f);
             tmp.rectTransform.offsetMax = new Vector2(-2f, 0f);
             tmp.fontSize = fontSize;
-            tmp.color = Color.white;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = MachineryStyle.TAB_TEXT_ACTIVE;
             tmp.alignment = TextAlignmentOptions.Center;
+            tmp.enableWordWrapping = false;
             tmp.raycastTarget = false;
             ScriptFontSwap.Apply(tmp, label);
+
+            var hover = go.AddComponent<HudHoverTint>();
+            hover.label = tmp;
+            hover.normalColor = MachineryStyle.TAB_TEXT_ACTIVE;
+            hover.hoverColor = MachineryStyle.TAB_TEXT_HOVER;
+
+            return go;
+        }
+
+        private static GameObject CreateNativePanelButton(
+            Transform parent,
+            string name,
+            bool preferPaperPrefab,
+            Vector2 anchor,
+            Vector2 pivot,
+            Vector2 anchoredPos,
+            Vector2 size,
+            string label,
+            float fontSize,
+            Action onClick)
+        {
+            GameObject go = null;
+            if (preferPaperPrefab && CustomUIManager.Instance != null)
+            {
+                var prefab = CustomUIManager.Instance.GetPrefab(CustomUIManager.ElementKind.Button, false);
+                if (prefab != null)
+                    go = UnityEngine.Object.Instantiate(prefab, parent, false);
+            }
+
+            if (go == null)
+                go = CustomUIMachineryStyle.Create(CustomUIManager.ElementKind.Button, parent);
+
+            if (go != null)
+            {
+                go.name = name;
+            }
+            else
+            {
+                go = new GameObject(name, typeof(RectTransform));
+                go.transform.SetParent(parent, false);
+                var img = go.AddComponent<Image>();
+                if (MachineryStyle.ButtonNormal != null)
+                {
+                    img.sprite = MachineryStyle.ButtonNormal;
+                    img.type = Image.Type.Sliced;
+                    img.pixelsPerUnitMultiplier = 0.5f;
+                    img.color = Color.white;
+                }
+                else
+                {
+                    img.color = MachineryStyle.LABEL_PLATE;
+                }
+                var b = go.AddComponent<Button>();
+                b.targetGraphic = img;
+                if (MachineryStyle.ButtonHover != null && MachineryStyle.ButtonPressed != null)
+                {
+                    b.transition = Selectable.Transition.SpriteSwap;
+                    var ss = b.spriteState;
+                    ss.highlightedSprite = MachineryStyle.ButtonHover;
+                    ss.pressedSprite = MachineryStyle.ButtonPressed;
+                    b.spriteState = ss;
+                }
+                var textGo = new GameObject("label", typeof(RectTransform));
+                textGo.transform.SetParent(go.transform, false);
+                var labelTmp = textGo.AddComponent<TextMeshProUGUI>();
+                labelTmp.rectTransform.anchorMin = Vector2.zero;
+                labelTmp.rectTransform.anchorMax = Vector2.one;
+                labelTmp.rectTransform.offsetMin = new Vector2(4f, 0f);
+                labelTmp.rectTransform.offsetMax = new Vector2(-4f, 0f);
+                labelTmp.color = MachineryStyle.BUTTON_TEXT;
+                labelTmp.alignment = TextAlignmentOptions.Center;
+                labelTmp.raycastTarget = false;
+            }
+
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = anchor;
+            rect.anchorMax = anchor;
+            rect.pivot = pivot;
+            rect.anchoredPosition = anchoredPos;
+            rect.sizeDelta = size;
+
+            var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
+            le.ignoreLayout = true;
+
+            var btn = go.GetComponent<Button>();
+            if (btn != null)
+            {
+                btn.onClick.RemoveAllListeners();
+                btn.onClick.AddListener(delegate { onClick(); });
+            }
+
+            var tmp = go.GetComponentInChildren<TextMeshProUGUI>();
+            if (tmp != null)
+            {
+                ApplyFont(tmp);
+                tmp.fontSize = fontSize;
+                tmp.enableWordWrapping = false;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.raycastTarget = false;
+                ScriptFontSwap.Apply(tmp, label);
+            }
 
             return go;
         }
@@ -297,8 +470,7 @@ namespace Moompie.InstantAppraisal
                 return;
 
             TooltipRevealActive = true;
-            if (hudToggleLabel != null)
-                ScriptFontSwap.Apply(hudToggleLabel, GetToggleCaption());
+            RefreshHudToggleVisuals();
 
             int revealedItems = 0;
             int revealedFeatures = 0;
@@ -534,7 +706,7 @@ namespace Moompie.InstantAppraisal
                         continue;
 
                     if (f.identifier == "INGOT_PURITY_TAG" && !f.IsFeatureDiscovered())
-                        continue; // Already displayed cleanly above.
+                        continue;
 
                     string realDisp = f.GetBaseRealDisplay();
                     string fakeDisp = f.GetBaseFakeDisplay();
@@ -588,6 +760,35 @@ namespace Moompie.InstantAppraisal
             builder.AddLine(T("── 真实品质 ──", "── True Quality ──"), true, RenderHandler.ColorPalette.Yellow, true);
             for (int i = 0; i < lines.Count; i++)
                 builder.AddLine(lines[i].Key, true, lines[i].Value);
+        }
+    }
+
+    internal sealed class HudHoverTint : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        internal TextMeshProUGUI label;
+        internal Color normalColor;
+        internal Color hoverColor;
+        internal bool isHovered;
+
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            isHovered = true;
+            if (label != null)
+                label.color = hoverColor;
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            isHovered = false;
+            if (label != null)
+                label.color = normalColor;
+        }
+
+        private void OnDisable()
+        {
+            isHovered = false;
+            if (label != null)
+                label.color = normalColor;
         }
     }
 
